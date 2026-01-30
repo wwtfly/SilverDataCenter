@@ -1,21 +1,56 @@
-# SilverDataCenter 项目状态看板
+# SilverDataCenter 项目全局进度看板
 
 > **维护角色**: Architect (架构师) - sdc-infra Worktree
-> **更新频率**: 每次功能合并 (Done) 或重大任务切换时更新
+> **更新频率**: 自动化脚本 + Git Hooks 自动更新
 > **读取协议**: Claude Code 启动时必读此文件
 
 ---
 
-## 启动协议 (Boot Protocol)
+## 进度同步协议 (Progress Synchronization Protocol)
 
 ```
-当你被启动时，请遵循以下步骤：
+Local Update: 任何角色在 Worktree 中执行 BMAD 的 D 动作时，需先更新本地 CLAUDE.md 的 Status 区域。
 
-1. 首先且仅读取根目录的 .claudestate/PROJECT_STATE.md
-2. 然后读取当前所在 Worktree 的 CLAUDE.md
-3. 根据这两个文件，直接向我汇报当前角色的进度
-4. 除非我明确要求，否则不要扫描全库代码
-5. 如果发现当前逻辑与 Manifest 中的架构原则冲突，请立即提醒我
+Global Sync: 更新本地后，通过 Git post-commit hook 自动触发全局进度同步，更新主看板中的角色状态。
+
+Conflict Handling: 如果多角色同时写入全局看板导致冲突，以 Architect (架构师) 角色的汇总逻辑为准。
+```
+
+---
+
+## 全局进度看板
+
+```
+## 🟢 项目全局看板 (Last Updated: YYYY-MM-DD HH:MM)
+
+### 1. sdc-infra (Architect - 架构师)
+- **当前分支**: main
+- **BMAD 阶段**: M (Modify) - 正在进行数据库模型设计
+- **进度**: 60% (完成: 数据库 Schema 设计, 连接管理)
+- **最新动态**: 正在实现 PostgreSQL 数据模型 (policies, generated_contents, citations)
+
+### 2. sdc-collector (Scraper - 采集专家)
+- **当前分支**: master
+- **BMAD 阶段**: D (Done) - 等待其他角色完成数据模型
+- **进度**: 30% (完成: Worktree 初始化, 文档准备)
+- **最新动态**: 等待 Architect 完成 storage/models/ 数据模型
+
+### 3. sdc-agent (AI Scientist - AI 专家)
+- **当前分支**: master
+- **BMAD 阶段**: D (Done) - 等待开始功能开发
+- **进度**: 20% (完成: Worktree 初始化, 文档准备, Prompt 模板)
+- **最新动态**: Prompt 模板文档已完成
+
+### 4. sdc-qa (QA Engineer - 测试专家)
+- **当前分支**: master
+- **BMAD 阶段**: D (Done) - 等待开始功能开发
+- **进度**: 15% (完成: Worktree 初始化, 测试框架, 合规审计模板)
+- **最新动态**: 等待各角色完成基础模块
+
+---
+💡 汇总
+- 总体进度: 31% (初始化阶段完成)
+- 下一步: Architect 开始实现数据模型
 ```
 
 ---
@@ -97,18 +132,21 @@ SilverDataCenter/
 | 测试体系框架 | 2025-01-30 | - | unit/integration 目录结构 |
 | 文档结构 | 2025-01-30 | - | 完整项目文档框架 |
 | 项目神经中枢 | 2025-01-30 | - | PROJECT_STATE.md + CLAUDE.md |
+| 蓝图档案体系 | 2025-01-30 | - | blueprint/ 目录结构 |
+| BMAD 执行流程 | 2025-01-30 | - | 各 Worktree 的 BMAD 流程文档 |
+| 远程仓库同步 | 2025-01-30 | - | wwtfly/SilverDataCenter.git |
+| 自动汇总机制 | 2025-01-30 | - | Git Hooks + 同步脚本 |
 
 ### 进行中 (In Progress)
 
 | 任务 | 负责角色 | 开始日期 | 进度 |
 |------|----------|----------|------|
-| (待分配) | - | - | - |
+| 数据库模型实现 | Architect | - | 0% |
 
 ### 待开始 (Todo)
 
 | 任务 | 优先级 | 预计角色 | 依赖 |
 |------|--------|----------|------|
-| 数据库模型实现 | 高 | Architect | - |
 | BaseCollector 基类 | 高 | Scraper | storage |
 | Agent 基类 | 高 | AI Scientist | - |
 | FastAPI 基础架构 | 高 | Architect | - |
@@ -171,12 +209,34 @@ SilverDataCenter/
 
 ---
 
+## 自动汇总机制
+
+### 进度同步触发
+1. **Git post-commit hook**: 任何 Worktree 提交后自动更新全局看板
+2. **sdc-sync.py 脚本**: 手动触发完整同步，生成美观的汇总表
+3. **自动汇总指令**: Claude 在 D 阶段后更新 PROJECT_STATE.md
+
+### 同步逻辑
+```
+触发: Git post-commit hook
+  ↓
+执行: scripts/sdc-sync.py
+  ↓
+解析: 读取各 Worktree 的 CLAUDE.md
+  ↓
+更新: 更新 PROJECT_STATE.md 的全局看板
+  ↓
+Commit: 自动提交更新
+```
+
+---
+
 ## 交接记录 (Handover)
 
 ### 最近一次交接
 - **时间**: 2025-01-30
-- **状态**: 项目初始化完成，神经中枢已建立
-- **下一步**: 开始具体功能开发
+- **状态**: 自动汇总机制已建立，准备开始并行开发
+- **下一步**: Architect 开始实现数据模型
 
 ### 待处理问题
 - 无
@@ -188,3 +248,8 @@ SilverDataCenter/
 | 日期 | 变更内容 | 负责角色 |
 |------|----------|----------|
 | 2025-01-30 | 创建 PROJECT_STATE.md，建立项目神经中枢 | Architect |
+| 2025-01-30 | 添加 BMAD 执行流程 | Architect |
+| 2025-01-30 | 建立蓝图档案体系 | Architect |
+| 2025-01-30 | 添加设计亮点记录 | Architect |
+| 2025-01-30 | 建立远程仓库同步 | Architect |
+| 2025-01-30 | 添加自动汇总机制 (三层方案) | Architect |
