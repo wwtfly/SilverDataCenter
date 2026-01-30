@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 SDC 同步脚本 - 自动汇总各 Worktree 的 BMAD 进度
 
@@ -17,6 +18,7 @@ SDC 同步脚本 - 自动汇总各 Worktree 的 BMAD 进度
 import os
 import re
 import sys
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -40,38 +42,50 @@ class WorktreeStatus:
         if not self.claude_file.exists():
             return
 
-        with open(self.claude_file, 'r', encoding='utf-8') as f:
-            content = f.read()
+        try:
+            with open(self.claude_file, 'r', encoding='utf-8') as f:
+                content = f.read()
 
-        # 解析 BMAD 阶段
-        phase_match = re.search(r'BMAD 阶段.*?\*\s*([A-Z]+)', content)
-        if phase_match:
-            self.bmad_phase = phase_match.group(1)
+            # 解析 BMAD 阶段
+            phase_match = re.search(r'BMAD\s*?\*([A-Z]+)', content)
+            if phase_match:
+                self.bmad_phase = phase_match.group(1)
 
-        # 解析最新动态
-        latest_match = re.search(r'最新动态.*?:\s*(.+)', content)
-        if latest_match:
-            self.latest_dynamic = latest_match.group(1).strip()
+            # 解析最新动态
+            latest_match = re.search(r'最新动态.*?:\s*(.+)', content)
+            if latest_match:
+                self.latest_dynamic = latest_match.group(1).strip()
+
+        except Exception as e:
+            print(f"Warning: Failed to parse {self.claude_file}: {e}")
 
     def get_git_info(self):
         """获取 Git 信息"""
         os.chdir(self.path)
+
         # 获取当前分支
-        result = os.popen('git branch --show-current', 'r', text=True)
-        current_branch = result.read().strip()
+        try:
+            result = os.popen('git branch --show-current', 'r', text=True)
+            current_branch = result.read().strip()
+        except Exception as e:
+            current_branch = ""
 
         # 获取最后提交信息
-        result = os.popen(f'git log -1 --pretty=format:"%h|%an|%ad|%s"', 'r', text=True)
-        commit_info = result.read().strip().split('|') if result.read() else ["", "", "", ""]
-
-        if len(commit_info) >= 4:
-            self.branch = current_branch
-            self.latest_commit = {
-                'hash': commit_info[0],
-                'author': commit_info[1],
-                'date': commit_info[2],
-                'message': commit_info[3]
-            }
+        try:
+            result = os.popen('git log -1 --pretty=format:"%h|%an|%ad|%s"', 'r', text=True)
+            commit_info = result.read().strip() if result else ""
+            if commit_info:
+                parts = commit_info.split("|")
+                if len(parts) >= 4:
+                    self.branch = current_branch
+                    self.latest_commit = {
+                        'hash': parts[0],
+                        'author': parts[1],
+                        'date': parts[2],
+                        'message': parts[3]
+                    }
+        except Exception as e:
+            print(f"Warning: Failed to get git info for {self.name}: {e}")
 
     def get_progress(self):
         """解析进度百分比"""
@@ -83,18 +97,12 @@ class WorktreeStatus:
     def format_status(self):
         """格式化状态"""
         phase_map = {
-            'B': '✅ Done',
+            'B': '✓ Done',
             'M': '🔄 Modify',
-            'A': '📝 Add & Test',
+            'A': '➕ Add & Test',
             'D': '✅ Done'
         }
         return phase_map.get(self.bmad_phase[0], 'Unknown')
-
-    def format_date(self):
-        """格式化日期"""
-        if self.latest_commit.get('date'):
-            return self.latest_commit['date']
-        return '-'
 
 
 class ProjectDashboard:
@@ -134,7 +142,7 @@ class ProjectDashboard:
         for wt in self.worktrees:
             progress = wt.get_progress()
             total_progress += int(progress)
-        return total_progress // len(self.worktrees)
+            return total_progress // len(self.worktrees)
 
     def render_dashboard(self):
         """渲染看板"""
@@ -145,23 +153,22 @@ class ProjectDashboard:
         # 计算 Done/In Progress/Todo 数量
         done_count = sum(1 for wt in self.worktrees if wt.bmad_phase in ['B', 'D'])
         in_progress_count = sum(1 for wt in self.worktrees if wt.bmad_phase == 'M')
-        todo_count = sum(1 for wt in self.worktrees if wt.bmad_phase == 'D')
+        todo_count = sum(1 for wt in self.worktrees if wt.bmad_phase == 'A')
 
         dashboard = f"""
 ## 🟢 项目全局看板 (Last Updated: {now})
 
-### 总体进度
+### 整体进度
 - **整体进度**: {overall_progress}%
 - **已完成**: {done_count} 个 Worktree
 - **进行中**: {in_progress_count} 个 Worktree
 - **待开始**: {todo_count} 个 Worktree
-
 ---
 
 """
 
         # 添加每个 Worktree 的状态
-        for i, wt in enumerate(self.worktrees, 1):
+        for i, wt in enumerate(self.worktrees):
             dashboard += f"### {i}. {wt.name} ({wt.role})\n"
             dashboard += f"- **当前分支**: {wt.branch}\n"
             dashboard += f"- **BMAD 阶段**: {wt.format_status()} ({wt.bmad_phase})\n"
@@ -171,51 +178,43 @@ class ProjectDashboard:
             dashboard += "\n"
 
         dashboard += "---\n"
-        dashboard += f"💡 操作提示\n"
-        dashboard += "- 运行 `python scripts/sdc-sync.py --update` 更新全局看板\n"
-        dashboard += "- 运行 `git log --oneline -5` 查看最近提交\n"
-        dashboard += "- 运行 `git worktree list` 查看 Worktree 状态\n"
 
-        return dashboard
+        dashboard += f"""---
+### 💡 操作提示
 
-    def update_global_manifest(self):
-        """更新全局看板"""
-        os.chdir(self.project_path)
-        manifest_file = Path(".claudestate/PROJECT_STATE.md")
+查看最近提交：
+```bash
+git log --oneline -5
+```
 
-        # 更新全局进度看板部分
-        dashboard = self.render_dashboard()
+更新全局看板：
+```bash
+python scripts/sdc-sync.py --update
+```
 
-        # 读取原文件内容
-        with open(manifest_file, 'r', encoding='utf-8') as f:
-            original_content = f.read()
+查看详细状态：
+```bash
+cd worktrees/sdc-infra
+cat CLAUDE.md
+```
 
-        # 替换全局进度看板部分
-        pattern = r'## 🟢 项目全局看板.*?Last Updated:.*?(?=\n## ---|$)'
-        new_content = re.sub(pattern, dashboard, original_content, flags=re.DOTALL, count=1)
+---
+## 交接记录 (Handover)
 
-        with open(manifest_file, 'w', encoding='utf-8') as f:
-            f.write(new_content)
+### 最近一次交接
+- **时间**: 2025-01-30
+- **状态**: 自动汇总系统已建立
+- **下一步**: 开始具体功能开发
 
-        print("✓ 全局进度看板已更新")
-        print("\n更新后的看板:")
-        print(dashboard)
+### 待处理问题
+- 无
 
+---
 
-def main():
-    """主函数"""
-    project_path = Path(__file__).parent.parent
+## 变更日志
 
-    dashboard = ProjectDashboard(project_path)
-    dashboard.load_worktrees()
-    dashboard.render_dashboard()
-
-
-if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == '--update':
-        dashboard = ProjectDashboard(Path(__file__).parent.parent)
-        dashboard.load_worktrees()
-        dashboard.update_global_manifest()
-    else:
-        dashboard = ProjectDashboard(Path(__file__).parent.parent)
-        dashboard.render_dashboard()
+| 日期 | 变更内容 |
+|------|----------|
+| 2025-01-30 | 创建同步脚本 | Claude Code |
+| 2025-01-30 | 添加 BMAD 执行流程到各 CLAUDE.md | Claude Code |
+"""
